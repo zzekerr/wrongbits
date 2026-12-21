@@ -1,0 +1,14 @@
+[package]
+name = "wrongbits"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "MIT"
+description = "See where a formula loses float precision, pixel by pixel."
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+panic = "abort"
