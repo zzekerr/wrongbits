@@ -25,7 +25,7 @@ pub struct Node {
     pub k: f64,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, PartialEq)]
 pub struct Expr {
     pub nodes: Vec<Node>,
 }
@@ -395,6 +395,20 @@ pub fn parse(s: &str) -> R<Expr> {
     Ok(Expr { nodes: p.nodes })
 }
 
+pub fn split(s: &str) -> R<Vec<Expr>> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    for part in s.split(';') {
+        let n = part.chars().count();
+        if out.len() == 2 {
+            return Err(Fail { msg: "only 2 formulas".into(), from: at - 1, to: at + n });
+        }
+        out.push(parse(part).map_err(|f| Fail { from: f.from + at, to: f.to + at, ..f })?);
+        at += n + 1;
+    }
+    Ok(out)
+}
+
 fn double(op: Op, a: f64, b: f64) -> f64 {
     match op {
         Op::Neg => -a,
@@ -546,6 +560,14 @@ impl Expr {
         }
     }
 
+    pub fn worst(&self, d: &[f64]) -> Option<(usize, f32)> {
+        (0..self.nodes.len())
+            .filter(|&i| !leaf(self.nodes[i].op))
+            .map(|i| (i, self.local(i, d)))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .filter(|w| w.1 > 1.0)
+    }
+
     pub fn name(&self, i: usize) -> String {
         let n = self.nodes[i];
         let s = match n.op {
@@ -571,7 +593,7 @@ impl Expr {
     }
 }
 
-fn leaf(op: Op) -> bool {
+pub fn leaf(op: Op) -> bool {
     matches!(op, Op::X | Op::Y | Op::Num)
 }
 
@@ -766,6 +788,26 @@ mod tests {
         assert_eq!(err("cot(x)").0, "unknown 'cot'");
         assert_eq!(err("mod(x, 2)").0, "unknown 'mod'");
         assert!(!err("lgamma(x)").0.contains("log10"));
+    }
+
+    #[test]
+    fn two() {
+        assert_eq!(split("x + 1").unwrap().len(), 1);
+        let v = split("exp(x) - 1; expm1(x)").unwrap();
+        assert!(v.len() == 2 && v[1] == parse("expm1(x)").unwrap());
+        let f = |s: &str| split(s).err().map(|f| (f.msg, f.from, f.to)).unwrap();
+        assert_eq!(f("x²; 2 @"), ("unexpected '@'".into(), 6, 7));
+        assert_eq!(f("x;"), ("empty formula".into(), 2, 2));
+        assert_eq!(f("x; y; 1"), ("only 2 formulas".into(), 4, 7));
+    }
+
+    #[test]
+    fn blame() {
+        let e = parse("sqrt(x*x + 1) - x").unwrap();
+        let (d, _, _) = e.eval(3000.0, 0.0);
+        assert_eq!(e.name(e.worst(&d).unwrap().0), "-");
+        let e = parse("x + 1").unwrap();
+        assert!(e.worst(&e.eval(2.0, 0.0).0).is_none());
     }
 
     #[test]

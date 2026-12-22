@@ -10,6 +10,7 @@ pub const WM_SIZE: u32 = 0x0005;
 pub const WM_ACTIVATE: u32 = 0x0006;
 pub const WM_PAINT: u32 = 0x000F;
 pub const WM_ERASEBKGND: u32 = 0x0014;
+pub const WM_SETCURSOR: u32 = 0x0020;
 pub const WM_GETMINMAXINFO: u32 = 0x0024;
 pub const WM_SETFONT: u32 = 0x0030;
 pub const WM_KEYDOWN: u32 = 0x0100;
@@ -196,6 +197,7 @@ extern "system" {
     pub fn DispatchMessageW(msg: *const MSG) -> isize;
     pub fn PostQuitMessage(code: i32);
     pub fn LoadCursorW(instance: H, name: usize) -> H;
+    pub fn SetCursor(cursor: H) -> H;
     pub fn InvalidateRect(hwnd: H, rect: *const RECT, erase: i32) -> i32;
     pub fn BeginPaint(hwnd: H, ps: *mut PAINTSTRUCT) -> H;
     pub fn EndPaint(hwnd: H, ps: *const PAINTSTRUCT) -> i32;

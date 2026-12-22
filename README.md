@@ -6,6 +6,10 @@ Type a formula with `x` and `y` and see where `f32` loses precision, pixel by pi
 
 ![screenshot](images/print.png)
 
+Press B to color each pixel by the operation to blame:
+
+![blame](images/blame.png)
+
 ## Controls
 
 **Mouse**
@@ -18,6 +22,7 @@ Type a formula with `x` and `y` and see where `f32` loses precision, pixel by pi
 | Click | pin a point |
 | Right click | unpin |
 | Click the formula | type, or use the keypad |
+| Drag the divider | compare two formulas |
 
 **Keys**
 
@@ -25,6 +30,8 @@ Type a formula with `x` and `y` and see where `f32` loses precision, pixel by pi
 | --- | --- |
 | Tab / Shift+Tab | next / previous example |
 | R | reset the view |
+| W | pin the worst point on screen |
+| B | error / blame |
 | V | error / value |
 | F11 / F | fullscreen |
 | Esc | unpin / leave fullscreen / leave the box |
@@ -37,6 +44,8 @@ You can also pass a formula: `wrongbits.exe "sqrt(x*x + 1) - x"`
 
 `2x`, `xy`, `3sin(x)` and `(x+1)(x-1)` work too.
 
+Two formulas with `;` split the screen: `exp(x) - 1; expm1(x)`.
+
 ## Build
 
 Needs Rust 1.88+.
@@ -48,7 +57,7 @@ target\release\wrongbits.exe
 
 ## How it works
 
-Every pixel runs the formula in `f32` and in `f64`. Error is `log2(ulps + 1)`, where ulps is the distance between `f32` and `f64` rounded to `f32`. In the tree each operation runs in `f32` on the exact inputs rounded to `f32`, so it shows only its own error: in `1 - cos(x)` it's the `-`, not the `cos`. Where `f64` breaks too the map has purple stripes (`f64?`). Gray stripes are `nan`.
+Every pixel runs the formula in `f32` and in `f64`. Error is `log2(ulps + 1)`, where ulps is the distance between `f32` and `f64` rounded to `f32`. In the tree each operation runs in `f32` on the exact inputs rounded to `f32`, so it shows only its own error: in `1 - cos(x)` it's the `-`, not the `cos`. Blame picks the worst one. Where `f64` breaks too the map has purple stripes (`f64?`). Gray stripes are `nan`.
 
 ## License
 
