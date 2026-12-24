@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod expr;
+mod map;
 mod win;
 
 use std::cell::RefCell;
@@ -9,18 +10,9 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::Mutex;
 use std::thread;
 
-use expr::{bits, g, leaf, step, unsure, Expr, Op, MAX};
+use expr::{g, Expr, Op};
+use map::*;
 use win::*;
-
-const PRESETS: &[(&str, f64, f64, f64)] = &[
-    ("sqrt(x*x + y*y) - 1", 0.0, 0.0, 4.0),
-    ("x*x - y*y; (x + y) * (x - y)", 0.0, 0.0, 4.0),
-    ("(1 - cos(x)) / (x*x)", 0.0, 0.0, 0.02),
-    ("exp(x) - 1; expm1(x)", 0.0, 0.0, 0.002),
-    ("sqrt(x + 1) - sqrt(x); 1 / (sqrt(x + 1) + sqrt(x))", 5e5, 0.0, 1e6),
-    ("log(1 + x*y); log1p(x*y)", 0.0, 0.0, 0.01),
-    ("sin(exp(x + 2)) - y", 0.0, 0.0, 4.0),
-];
 
 const KEYS: [&str; 49] = [
     "7", "8", "9", "/", "(", ")", "del",
@@ -33,16 +25,8 @@ const KEYS: [&str; 49] = [
 ];
 const COLS: i32 = 7;
 
-const UNDEF: u32 = 0x0e0e11;
 const PANEL: u32 = 0x202126;
-const NAN: [u32; 2] = [0x1a1a1a, 0x262626];
-const SHAKY: [u32; 2] = [0x2a1f3a, 0x3a2c50];
-const LIGHT: u32 = rgb(225, 225, 230);
-const DARK: u32 = rgb(150, 152, 160);
 const BOX: u32 = rgb(32, 33, 38);
-const COLORS: [u32; 8] = [0xe8604c, 0x4c8ee8, 0xf0b840, 0x4cc08a, 0xc070d8, 0x50c8d8, 0xf08cb0, 0xa0b050];
-const GRAY: u32 = 0x8a8c96;
-const MIXED: usize = 31;
 const HINT: &str = "type a formula in x and y";
 
 static MAIN: AtomicIsize = AtomicIsize::new(0);
@@ -52,19 +36,6 @@ static FOCUS: AtomicIsize = AtomicIsize::new(0);
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Mode { Error, Blame, Value }
-
-#[derive(Clone, Copy, Default)]
-struct Stats {
-    sum: [f64; 2],
-    n: [u32; 2],
-    bad: [u32; 2],
-    seen: u32,
-    peak: (usize, i32, i32, i32),
-    blame: [u32; MIXED + 1],
 }
 
 struct App {
@@ -104,80 +75,8 @@ fn with<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     APP.with(|a| a.try_borrow_mut().ok().and_then(|mut a| a.as_mut().map(f)))
 }
 
-fn pack(r: f32, g: f32, b: f32) -> u32 {
-    (r as u32) << 16 | (g as u32) << 8 | b as u32
-}
-
-fn lerp(a: (f32, f32, f32), b: (f32, f32, f32), t: f32) -> u32 {
-    pack(a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t, a.2 + (b.2 - a.2) * t)
-}
-
-fn heat(t: f32) -> u32 {
-    const STOPS: [(f32, (f32, f32, f32)); 8] = [
-        (0.0, (16.0, 20.0, 32.0)),
-        (1.0, (16.0, 20.0, 32.0)),
-        (3.0, (30.0, 70.0, 150.0)),
-        (8.0, (70.0, 140.0, 220.0)),
-        (14.0, (170.0, 70.0, 170.0)),
-        (20.0, (240.0, 80.0, 50.0)),
-        (24.0, (255.0, 220.0, 90.0)),
-        (32.0, (255.0, 255.0, 255.0)),
-    ];
-    if t < 0.0 {
-        return UNDEF;
-    }
-    for k in 1..STOPS.len() {
-        let (t1, c1) = STOPS[k];
-        if t <= t1 {
-            let (t0, c0) = STOPS[k - 1];
-            return lerp(c0, c1, (t - t0) / (t1 - t0));
-        }
-    }
-    0xffffff
-}
-
-fn value_color(v: f64) -> u32 {
-    if v.is_nan() {
-        return UNDEF;
-    }
-    let k = 1.0 - 1.0 / (1.0 + v.abs().min(1e30) as f32);
-    let end = if v >= 0.0 { (240.0, 150.0, 60.0) } else { (70.0, 140.0, 240.0) };
-    lerp((16.0, 18.0, 24.0), end, k)
-}
-
-fn shade(c: u32, t: usize) -> u32 {
-    let k = 0.4 + 0.6 * (t as f32 / 128.0).min(1.0);
-    let ch = |s: u32| (c >> s & 255) as f32 * k;
-    pack(ch(16), ch(8), ch(0))
-}
-
-fn stripe(x: usize, y: usize, c: [u32; 2]) -> u32 {
-    c[((x + y) >> 2) & 1]
-}
-
-fn tint(t: f32) -> u32 {
-    if t <= 1.0 {
-        return rgb(160, 162, 170);
-    }
-    let c = lerp((230.0, 200.0, 90.0), (255.0, 80.0, 60.0), ((t - 1.0) / 23.0).min(1.0));
-    rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
-}
-
 const fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
     RECT { left, top, right, bottom }
-}
-
-fn short(e: &Expr, x: f32, y: f32) -> (String, u32) {
-    let (d, f, c) = e.eval(x, y);
-    let r = e.nodes.len() - 1;
-    if d[r].is_nan() {
-        return ("nan".into(), DARK);
-    }
-    if unsure(c[r]) {
-        return ("f64?".into(), DARK);
-    }
-    let b = bits(f[r], d[r]);
-    (format!("{b:.1} bits"), tint(b))
 }
 
 fn avg(sum: f64, n: u32, d: usize) -> String {
@@ -190,22 +89,6 @@ fn inside(r: RECT, x: i32, y: i32) -> bool {
 
 fn overlap(a: RECT, b: RECT) -> bool {
     a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
-}
-
-impl Stats {
-    fn add(mut self, o: Stats) -> Stats {
-        for i in 0..2 {
-            self.sum[i] += o.sum[i];
-            self.n[i] += o.n[i];
-            self.bad[i] += o.bad[i];
-        }
-        for (a, b) in self.blame.iter_mut().zip(o.blame) {
-            *a += b;
-        }
-        self.seen += o.seen;
-        self.peak = self.peak.max(o.peak);
-        self
-    }
 }
 
 impl App {
@@ -358,69 +241,21 @@ impl App {
             return;
         }
         let threads = thread::available_parallelism().map_or(4, |n| n.get()).min(32);
-        let lut: [u32; 257] = std::array::from_fn(|i| heat(i as f32 / 8.0));
+        let view = View {
+            w, h: self.h as usize, cx: self.cx, cy: self.cy, scale: self.scale,
+            cut: self.cut_x() as usize, mode: self.mode, lut: lut(),
+            top: self.edit_box().bottom as usize, end: (self.h - self.px(64)) as usize,
+        };
         let mut map = std::mem::take(&mut self.map);
         {
             let chunks = Mutex::new(map.chunks_mut(w * 4).enumerate());
-            let (chunks, exprs, ops, mode, lut) = (&chunks, &self.exprs, &self.ops, self.mode, &lut);
-            let (cx, cy, scale, hw, hh) = (self.cx, self.cy, self.scale, self.w as f64 / 2.0, self.h as f64 / 2.0);
-            let cut = self.cut_x() as usize;
-            let (top, end) = (self.edit_box().bottom as usize, (self.h - self.px(64)) as usize);
+            let (chunks, view, exprs, ops) = (&chunks, &view, &self.exprs, &self.ops);
             self.stats = thread::scope(|s| {
                 let hs: Vec<_> = (0..threads).map(|_| s.spawn(move || {
-                    let mut d = [0.0f64; MAX];
-                    let mut f = [0.0f32; MAX];
-                    let mut c = [0.0f64; MAX];
                     let mut st = Stats::default();
                     loop {
                         let Some((k, rows)) = chunks.lock().unwrap().next() else { break };
-                        for (j, p) in rows.iter_mut().enumerate() {
-                            let (px, py) = (j % w, k * 4 + j / w);
-                            let x = cx + (px as f64 + 0.5 - hw) * scale;
-                            let y = cy - (py as f64 + 0.5 - hh) * scale;
-                            let (fx, fy) = (x as f32, y as f32);
-                            if fx.is_infinite() || fy.is_infinite() {
-                                *p = UNDEF;
-                                continue;
-                            }
-                            let side = (px >= cut) as usize;
-                            let expr = &exprs[side];
-                            let r = expr.nodes.len() - 1;
-                            if mode == Mode::Value {
-                                expr.value(fx, fy, &mut d);
-                            } else {
-                                expr.run(fx, fy, &mut d, &mut f, &mut c);
-                            }
-                            if d[r].is_nan() {
-                                *p = stripe(px, py, NAN);
-                                continue;
-                            }
-                            st.seen += 1;
-                            if mode == Mode::Value {
-                                *p = value_color(d[r]);
-                                continue;
-                            }
-                            if unsure(c[r]) {
-                                *p = stripe(px, py, SHAKY);
-                                continue;
-                            }
-                            let t = if f[r].is_nan() { 256 } else { step(f[r], d[r]) };
-                            st.sum[side] += t as f64 / 8.0;
-                            st.n[side] += 1;
-                            st.bad[side] += (t > 64) as u32;
-                            let far = (px as f64 - hw).hypot(py as f64 - hh) as i32;
-                            if py > top && py < end {
-                                st.peak = st.peak.max((t, -far, px as i32, py as i32));
-                            }
-                            *p = lut[t];
-                            if mode == Mode::Blame && t > 8 {
-                                let k = expr.worst(&d).and_then(|w| ops.iter().position(|o| o.0 == expr.nodes[w.0].op));
-                                st.blame[k.unwrap_or(MIXED)] += 1;
-                                *p = shade(k.map_or(GRAY, |k| COLORS[k % COLORS.len()]), t);
-                            } else if mode == Mode::Blame {
-                                *p = lut[0];
-                            }
-                        }
+                        view.rows(exprs, ops, k * 4, rows, &mut st);
                     }
                     st
                 })).collect();
@@ -513,57 +348,6 @@ impl App {
         (px >= self.cut_x()) as usize
     }
 
-    fn hover(&self, side: usize, fx: f32, fy: f32) -> Vec<(String, u32)> {
-        let mut out = Vec::new();
-        let Some(e) = self.exprs.get(side) else {
-            return out;
-        };
-        let (d, f, c) = e.eval(fx, fy);
-        let r = e.nodes.len() - 1;
-        let b = bits(f[r], d[r]);
-        if b < 0.0 {
-            out.push(("nan, even in f64".into(), LIGHT));
-        } else if unsure(c[r]) {
-            out.push((format!("f64 unsure  ~{:.0} bits left", (52.0 - c[r].log2()).max(0.0)), DARK));
-        } else {
-            let ulps = (2f64.powf(b as f64) - 1.0).round();
-            out.push((format!("err  {b:.1} bits  ({} ulps)", g(ulps, 6)), tint(b)));
-        }
-        if self.exprs.len() == 2 {
-            let (s, c) = short(&self.exprs[1 - side], fx, fy);
-            out.push((format!("{}  {s}", ["right", "left "][side]), c));
-        }
-        let worst = e.worst(&d);
-        if let Some((w, t)) = worst {
-            out.push((format!("worst {}  {t:.1} bits", e.name(w)), tint(t)));
-        }
-        out.push((format!("x    {}", g(fx as f64, 9)), LIGHT));
-        out.push((format!("y    {}", g(fy as f64, 9)), LIGHT));
-        out.push((format!("f64  {}", g(d[r], 17)), LIGHT));
-        out.push((format!("f32  {}", g(f[r] as f64, 9)), LIGHT));
-        let worst = worst.map(|w| w.0);
-        out.push((String::new(), LIGHT));
-        out.push((format!("{:<26}{:>5}  {}", "  op", "bits", "f32"), rgb(120, 122, 130)));
-        let mut stack = vec![(r, 0)];
-        while let Some((i, depth)) = stack.pop() {
-            let n = e.nodes[i];
-            let k = e.arity(i);
-            let mark = if Some(i) == worst { "> " } else { "  " };
-            let mut label = format!("{}{}{}", mark, "  ".repeat(depth), e.name(i));
-            label.truncate(25);
-            let t = e.local(i, &d);
-            let col = if k == 0 { String::new() } else if t < 0.0 { "nan".into() } else { format!("{t:.1}") };
-            out.push((format!("{label:<26}{col:>5}  {}", g(f[i] as f64, 7)), if k == 0 { LIGHT } else { tint(t) }));
-            if k == 2 {
-                stack.push((n.b, depth + 1));
-            }
-            if k > 0 {
-                stack.push((n.a, depth + 1));
-            }
-        }
-        out
-    }
-
     fn info(&self, near: Option<(i32, i32)>, room: usize) -> Vec<(String, u32)> {
         let mut out = Vec::new();
         if !self.error.is_empty() {
@@ -576,7 +360,7 @@ impl App {
             out.push(("almost all nan here, R resets the view".into(), rgb(255, 200, 100)));
         }
         if let Some((x, y)) = self.pin.or(near.map(|(x, y)| self.world(x, y))) {
-            out.extend(self.hover(self.side(self.screen(x, y).0), x as f32, y as f32));
+            out.extend(hover(&self.exprs, self.side(self.screen(x, y).0), x as f32, y as f32));
         }
         if out.len() > room {
             out.truncate(room);
@@ -828,14 +612,7 @@ impl App {
         match expr::split(s) {
             Ok(e) => {
                 if e != self.exprs {
-                    self.ops.clear();
-                    for e in &e {
-                        for (i, n) in e.nodes.iter().enumerate() {
-                            if !leaf(n.op) && self.ops.iter().all(|o| o.0 != n.op) {
-                                self.ops.push((n.op, e.name(i)));
-                            }
-                        }
-                    }
+                    self.ops = ops(&e);
                     self.exprs = e;
                     self.dirty = true;
                 }

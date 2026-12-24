@@ -1,6 +1,8 @@
 # wrongbits
 
-Float error map in Rust. Win32 only, no crates.
+Float error map in Rust. Win32 and web, no crates.
+
+Runs in the browser: https://zzekerr.github.io/wrongbits/
 
 Type a formula with `x` and `y` and see where `f32` loses precision, pixel by pixel. Hover a pixel to see which operation broke it.
 
@@ -53,6 +55,13 @@ Needs Rust 1.88+.
 ```bat
 cargo build --release
 target\release\wrongbits.exe
+```
+
+Web version, in `docs`:
+
+```powershell
+rustup target add wasm32-unknown-unknown
+rustc --edition 2021 --crate-type cdylib --target wasm32-unknown-unknown -C opt-level=s -C codegen-units=1 -C panic=abort -C lto -C strip=symbols --remap-path-prefix "$HOME=~" -o docs/wrongbits.wasm src/web.rs
 ```
 
 ## How it works

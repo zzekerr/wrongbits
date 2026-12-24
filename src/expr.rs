@@ -482,54 +482,68 @@ fn single(op: Op, a: f32, b: f32) -> f32 {
 }
 
 impl Expr {
-    pub fn run(&self, x: f32, y: f32, d: &mut [f64], f: &mut [f32], c: &mut [f64]) {
-        for (i, n) in self.nodes.iter().enumerate() {
-            (d[i], f[i]) = match n.op {
-                Op::X => (x as f64, x),
-                Op::Y => (y as f64, y),
-                Op::Num => (n.k, n.k as f32),
-                op => (double(op, d[n.a], d[n.b]), single(op, f[n.a], f[n.b])),
-            };
-            c[i] = match n.op {
-                Op::X | Op::Y => 0.0,
-                Op::Num => n.b as f64,
-                _ if c[n.a] == 0.0 && c[n.b] == 0.0 && exact(n.op, d[n.a], d[n.b], d[i]) => 0.0,
-                Op::Sub if d[i] == 0.0 && self.same(n.a, n.b, d) => 1.0,
-                Op::Mul | Op::Div if d[i] == 0.0 && d[n.a] != 0.0 && d[n.b].is_finite()
-                    && (n.op == Op::Div || d[n.b] != 0.0) =>
-                {
-                    f64::INFINITY
-                }
-                Op::Floor if c[n.a] > 0.0
-                    && (d[n.a] - d[n.a].round()).abs() <= c[n.a] * f64::EPSILON * d[n.a].abs().max(1.0) =>
-                {
-                    f64::INFINITY
-                }
-                _ if c[n.a] == 0.0 && c[n.b] == 0.0 => 1.0,
-                op => {
-                    let (ka, kb) = gain(op, d[n.a], d[n.b], d[i]);
-                    let t = |k: f64, e: f64| if e == 0.0 || (k * e).is_nan() { 0.0 } else { k * e };
-                    1.0 + t(ka, c[n.a]) + if n.a == n.b { 0.0 } else { t(kb, c[n.b]) }
-                }
-            };
-        }
+    pub fn one(&self, i: usize, x: f32, y: f32, d: &mut [f64], f: &mut [f32], c: &mut [f64]) {
+        let n = &self.nodes[i];
+        (d[i], f[i]) = match n.op {
+            Op::X => (x as f64, x),
+            Op::Y => (y as f64, y),
+            Op::Num => (n.k, n.k as f32),
+            op => (double(op, d[n.a], d[n.b]), single(op, f[n.a], f[n.b])),
+        };
+        c[i] = match n.op {
+            Op::X | Op::Y => 0.0,
+            Op::Num => n.b as f64,
+            _ if c[n.a] == 0.0 && c[n.b] == 0.0 && exact(n.op, d[n.a], d[n.b], d[i]) => 0.0,
+            Op::Sub if d[i] == 0.0 && self.same(n.a, n.b, d) => 1.0,
+            Op::Mul | Op::Div if d[i] == 0.0 && d[n.a] != 0.0 && d[n.b].is_finite()
+                && (n.op == Op::Div || d[n.b] != 0.0) =>
+            {
+                f64::INFINITY
+            }
+            Op::Floor if c[n.a] > 0.0
+                && (d[n.a] - d[n.a].round()).abs() <= c[n.a] * f64::EPSILON * d[n.a].abs().max(1.0) =>
+            {
+                f64::INFINITY
+            }
+            _ if c[n.a] == 0.0 && c[n.b] == 0.0 => 1.0,
+            op => {
+                let (ka, kb) = gain(op, d[n.a], d[n.b], d[i]);
+                let t = |k: f64, e: f64| if e == 0.0 || (k * e).is_nan() { 0.0 } else { k * e };
+                1.0 + t(ka, c[n.a]) + if n.a == n.b { 0.0 } else { t(kb, c[n.b]) }
+            }
+        };
     }
 
     pub fn eval(&self, x: f32, y: f32) -> ([f64; MAX], [f32; MAX], [f64; MAX]) {
         let (mut d, mut f, mut c) = ([0.0; MAX], [0.0; MAX], [0.0; MAX]);
-        self.run(x, y, &mut d, &mut f, &mut c);
+        for i in 0..self.nodes.len() {
+            self.one(i, x, y, &mut d, &mut f, &mut c);
+        }
         (d, f, c)
     }
 
-    pub fn value(&self, x: f32, y: f32, d: &mut [f64]) {
-        for (i, n) in self.nodes.iter().enumerate() {
-            d[i] = match n.op {
-                Op::X => x as f64,
-                Op::Y => y as f64,
-                Op::Num => n.k,
-                op => double(op, d[n.a], d[n.b]),
-            };
+    pub fn value(&self, i: usize, x: f32, y: f32, d: &[f64]) -> f64 {
+        let n = &self.nodes[i];
+        match n.op {
+            Op::X => x as f64,
+            Op::Y => y as f64,
+            Op::Num => n.k,
+            op => double(op, d[n.a], d[n.b]),
         }
+    }
+
+    // 1 = x, 2 = y, 3 tem os dois
+    pub fn uses(&self) -> Vec<usize> {
+        let mut out = Vec::new();
+        for (i, n) in self.nodes.iter().enumerate() {
+            out.push(match n.op {
+                Op::X => 1,
+                Op::Y => 2,
+                Op::Num => 0,
+                _ => out[n.a] | if self.arity(i) == 2 { out[n.b] } else { 0 },
+            });
+        }
+        out
     }
 
     fn same(&self, i: usize, j: usize, d: &[f64]) -> bool {
@@ -597,6 +611,18 @@ pub fn leaf(op: Op) -> bool {
     matches!(op, Op::X | Op::Y | Op::Num)
 }
 
+// mul_add ficava lento na web
+fn times(a: f64, b: f64, r: f64) -> bool {
+    let cut = |v: f64| {
+        let t = v * 134217729.0;
+        let hi = t - (t - v);
+        (hi, v - hi)
+    };
+    let ((ah, al), (bh, bl)) = (cut(a), cut(b));
+    let p = a * b;
+    (p - r) + (((ah * bh - p) + ah * bl + al * bh) + al * bl) == 0.0
+}
+
 // f64 sem arredondar nada
 fn exact(op: Op, a: f64, b: f64, r: f64) -> bool {
     if !r.is_finite() {
@@ -610,10 +636,10 @@ fn exact(op: Op, a: f64, b: f64, r: f64) -> bool {
             let v = r - a;
             (a - (r - v)) + (b - v) == 0.0
         }
-        Op::Mul => (r != 0.0 || a == 0.0 || b == 0.0) && a.mul_add(b, -r) == 0.0,
-        Op::Div => r.mul_add(b, -a) == 0.0,
-        Op::Sqrt => r.mul_add(r, -a) == 0.0,
-        Op::Pow if b == 2.0 => a.mul_add(a, -r) == 0.0,
+        Op::Mul => (r != 0.0 || a == 0.0 || b == 0.0) && times(a, b, r),
+        Op::Div => times(r, b, a),
+        Op::Sqrt => times(r, r, a),
+        Op::Pow if b == 2.0 => times(a, a, r),
         Op::Hypot => a == 0.0 || b == 0.0,
         _ => false,
     }
@@ -871,6 +897,21 @@ mod tests {
         assert!(unsure(at("(x*1e-200)*1e-200*1e300*1e300", 1.0, 0.0).2));
         assert!(unsure(at("sin(x*1e30)", 1.0, 0.0).2));
         assert!(!unsure(at("x - 0.1", 0.1, 0.0).2));
+    }
+
+    #[test]
+    fn exact_times() {
+        let mut s = 1u64;
+        let mut next = || {
+            s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let v = f64::from_bits(s >> 12 | 1023 << 52) * 2f64.powi((s >> 58) as i32 - 32);
+            if s & 4096 == 0 { v as f32 as f64 } else { v }
+        };
+        for _ in 0..200000 {
+            let (a, b) = (next(), next());
+            assert_eq!(times(a, b, a * b), a.mul_add(b, -(a * b)) == 0.0);
+            assert_eq!(times(a / b, b, a), (a / b).mul_add(b, -a) == 0.0);
+        }
     }
 
     #[test]

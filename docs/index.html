@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Map of where a formula loses float precision.">
+<meta property="og:title" content="wrongbits">
+<meta property="og:description" content="see where a formula loses precision">
+<meta property="og:image" content="https://raw.githubusercontent.com/zzekerr/wrongbits/main/images/print.png">
+<meta name="twitter:card" content="summary_large_image">
+<title>wrongbits</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<link rel="preload" href="wrongbits.wasm" as="fetch" crossorigin>
+</head>
+<body>
+<header>
+  <img src="icon.svg" alt="">
+  <h1>wrongbits</h1>
+  <p>see where a formula loses precision</p>
+  <a href="https://github.com/zzekerr/wrongbits">github</a>
+</header>
+<div id="app">
+<canvas id="map"></canvas>
+<div id="top">
+  <div id="box">
+    <input id="formula" aria-label="formula" spellcheck="false" autocomplete="off" autocapitalize="off" disabled>
+    <i id="mark"></i>
+  </div>
+  <div id="keys">
+    <button id="Tab">example</button>
+    <button id="b">blame</button>
+    <button id="v">value</button>
+    <button id="w">worst</button>
+    <button id="r">reset</button>
+    <button id="?">about</button>
+  </div>
+  <div id="info"></div>
+</div>
+<div id="foot">
+  <div id="legend"></div>
+  <div id="status"></div>
+</div>
+</div>
+<div id="about">
+<h2>What is this?</h2>
+<p>Computers round numbers. A 32-bit float (<code>f32</code>) keeps about 7 digits, and some formulas throw most of them
+away. This map shows where.</p>
+<p>Every pixel is a point: <code>x</code> goes right, <code>y</code> goes up. The page runs the formula there in
+<code>f32</code> and again in <code>f64</code>, which keeps about 16 digits, and paints how far apart they are.</p>
+<div id="scale">
+  <canvas id="bits"></canvas>
+  <span>fine</span><span>a few bits</span><span>most</span><span>all 24</span>
+</div>
+<p>Dark is fine, <b class="blue">blue</b> lost a few bits, <b class="red">red</b> lost most.
+<b class="yellow">Yellow</b> and white lost all 24 bits of an <code>f32</code>. Gray stripes are <code>nan</code>, like
+the root of a negative number. <b class="purple">Purple</b> stripes are where <code>f64</code> breaks too.</p>
+<p>Point at a pixel, or tap it, to see both results and which operation broke it. An ulp is the gap between one
+<code>f32</code> and the next. 8 bits lost is about 256 ulps off, and each extra bit doubles it.</p>
+
+<h2>Example</h2>
+<p>Take <a href="#f=sqrt(x%20%2B%201)%20-%20sqrt(x)&x=1000000&w=1000000&p=1000000,0">sqrt(x + 1) - sqrt(x)</a> with <code>x = 1000000</code>:</p>
+<table id="digits">
+  <tr><td>right answer</td><td>0.000499999875</td></tr>
+  <tr><td><code>f32</code></td><td>0.0004<b class="red">88281250</b></td></tr>
+  <tr><td><code>f32</code>, as <code>1 / (sqrt(x + 1) + sqrt(x))</code></td><td>0.0004999998<b class="red">49</b></td></tr>
+</table>
+<p>The two roots are almost equal. The minus cancels the digits they share, and what's left is mostly rounding.
+Written the other way there is no minus, so almost nothing is lost.</p>
+<p>It happens in <code>f64</code> too. With <code>x = 1e15</code> the first one gives <code>1.86e-8</code> and the right
+answer is <code>1.58e-8</code>.</p>
+
+<h2>Try</h2>
+<div id="maps"></div>
+<p>Or type your own. With <code>;</code> you compare two formulas, and the line in the middle can be dragged.</p>
+<p>It knows <code>+ - * / ^</code>, <code>pi</code>, <code>e</code>, <code>sqrt cbrt sin cos tan asin acos atan sinh
+cosh tanh exp expm1 log ln log1p log2 log10 abs floor hypot atan2 min max pow</code>. <code>2x</code> and
+<code>3sin(x)</code> work too.</p>
+
+<h2>Controls</h2>
+<table>
+  <tr><td>drag, wheel or pinch</td><td>move and zoom</td></tr>
+  <tr><td>click</td><td>pin a point and see each operation</td></tr>
+  <tr><td>right click, or tap it again</td><td>unpin</td></tr>
+  <tr><td><kbd>Tab</kbd></td><td>next example</td></tr>
+  <tr><td><kbd>B</kbd></td><td>color by the operation to blame</td></tr>
+  <tr><td><kbd>V</kbd></td><td>show the value</td></tr>
+  <tr><td><kbd>W</kbd></td><td>pin the worst point</td></tr>
+  <tr><td><kbd>R</kbd></td><td>reset the view</td></tr>
+  <tr><td><kbd>F</kbd></td><td>fullscreen</td></tr>
+</table>
+<p>The address has your formula, the view and the pinned point, so copy it to share. Code and Windows version on
+<a href="https://github.com/zzekerr/wrongbits">github</a>.</p>
+</div>
+<script src="main.js"></script>
+</body>
+</html>
