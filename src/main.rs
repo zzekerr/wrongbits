@@ -281,6 +281,11 @@ impl App {
     }
 
     fn worst(&mut self) {
+        if self.mode == Mode::Value {
+            self.mode = Mode::Error;
+            self.dirty = true;
+            self.title();
+        }
         if self.dirty {
             self.compute();
             self.dirty = false;
