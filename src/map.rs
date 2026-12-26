@@ -8,6 +8,7 @@ pub const PRESETS: &[(&str, f64, f64, f64)] = &[
     ("sqrt(x + 1) - sqrt(x); 1 / (sqrt(x + 1) + sqrt(x))", 5e5, 0.0, 1e6),
     ("log(1 + x*y); log1p(x*y)", 0.0, 0.0, 0.01),
     ("sin(exp(x + 2)) - y", 0.0, 0.0, 4.0),
+    ("sqrt(x*x + y*y); hypot(x, y)", 0.0, 0.0, 8e19),
 ];
 
 pub const UNDEF: u32 = 0x0e0e11;
