@@ -1,6 +1,6 @@
 use std::fmt::Write;
 
-use crate::expr::{g, Expr, Op};
+use crate::expr::{fresh, g, Expr, Op};
 use crate::map::*;
 use crate::{js, split};
 
@@ -155,6 +155,7 @@ pub struct Page {
     mode: Mode,
     cut: f64,
     typed: String,
+    fresh: bool,
     text: String,
     exprs: Vec<Expr>,
     ops: Vec<(Op, String)>,
@@ -186,7 +187,8 @@ impl Default for Page {
     fn default() -> Page {
         Page {
             w: 1, h: 1, dpr: 1.0, cx: 0.0, cy: 0.0, scale: 1.0, mode: Mode::Error, cut: 0.5,
-            typed: String::new(), text: String::new(), exprs: Vec::new(), ops: Vec::new(), fail: None, mark: (0, 0),
+            typed: String::new(), fresh: false,
+            text: String::new(), exprs: Vec::new(), ops: Vec::new(), fail: None, mark: (0, 0),
             at: 0, workers: 0, idle: Vec::new(), bands: Vec::new(), busy: Vec::new(), left: 0,
             job: None, next: Vec::new(), sum: Stats::default(),
             shown: None, back: Vec::new(), px: Vec::new(), stats: Stats::default(),
@@ -463,6 +465,7 @@ impl Page {
     pub fn parse(&mut self, s: String) {
         self.mark = (0, 0);
         self.fail = None;
+        self.fresh |= fresh(&self.typed, &s);
         if let Err(f) = self.take(&s) {
             if s.trim().is_empty() {
                 self.fail = Some("type a formula in x and y".into());
@@ -471,6 +474,9 @@ impl Page {
                 self.mark = (at(f.from), at(f.to).max(at(f.from) + 1));
                 self.fail = Some(f.msg);
             }
+        } else if std::mem::take(&mut self.fresh) {
+            self.pin = None;
+            self.reset();
         }
         js::set("map", "className", if self.fail.is_some() { "off" } else { "" });
         self.typed = s;

@@ -54,6 +54,8 @@ struct App {
     ops: Vec<(Op, String)>,
     cut: f64,
     grip: bool,
+    typed: String,
+    fresh: bool,
     error: String,
     span: Option<(usize, usize)>,
     preset: usize,
@@ -613,7 +615,18 @@ impl App {
         self.fill(rect(a, y, b.max(a + 2), y + self.px(2)), 0xff6e64);
     }
 
+    fn home(&mut self) {
+        if expr::split(PRESETS[self.preset].0).is_ok_and(|e| e == self.exprs) {
+            self.reset();
+        } else {
+            self.look(0.0, 0.0, 4.0);
+        }
+        self.redraw();
+    }
+
     fn set_formula(&mut self, s: &str) {
+        self.fresh |= expr::fresh(&self.typed, s);
+        self.typed = s.into();
         match expr::split(s) {
             Ok(e) => {
                 if e != self.exprs {
@@ -623,6 +636,10 @@ impl App {
                 }
                 self.error.clear();
                 self.span = None;
+                if std::mem::take(&mut self.fresh) {
+                    self.pin = None;
+                    self.home();
+                }
             }
             Err(_) if s.trim().is_empty() => {
                 self.error = HINT.into();
@@ -696,14 +713,7 @@ fn key(hwnd: H, code: usize) {
         _ => match code as u8 {
             b'F' => fullscreen(hwnd),
             b'R' => {
-                with(|a| {
-                    if expr::split(PRESETS[a.preset].0).is_ok_and(|e| e == a.exprs) {
-                        a.reset();
-                    } else {
-                        a.look(0.0, 0.0, 4.0);
-                    }
-                    a.redraw();
-                });
+                with(|a| a.home());
             }
             b'W' => {
                 with(|a| a.worst());
@@ -972,6 +982,7 @@ fn main() {
                 hwnd, edit, mem, bitmap: 0, bits: null_mut(),
                 w: 0, h: 0, u, cw: size.cx, line: size.cy + (2.0 * u) as i32, map: Vec::new(),
                 exprs: Vec::new(), ops: Vec::new(), cut: 0.5, grip: false,
+                typed: String::new(), fresh: false,
                 error: String::new(), span: None, preset: 0, cx: 0.0, cy: 0.0, scale: 1.0,
                 mouse: None, drag: None, tracking: false, dirty: true, mode: Mode::Error,
                 press: None, pin: None, typing: false, stats: Stats::default(),

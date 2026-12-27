@@ -409,6 +409,14 @@ pub fn split(s: &str) -> R<Vec<Expr>> {
     Ok(out)
 }
 
+// formula nova
+pub fn fresh(old: &str, new: &str) -> bool {
+    let same = old.chars().zip(new.chars()).take_while(|c| c.0 == c.1).count()
+        + old.chars().rev().zip(new.chars().rev()).take_while(|c| c.0 == c.1).count();
+    let (a, b) = (old.chars().count(), new.chars().count());
+    b < 2 || same * 2 < a.min(b)
+}
+
 fn double(op: Op, a: f64, b: f64) -> f64 {
     match op {
         Op::Neg => -a,
@@ -825,6 +833,15 @@ mod tests {
         assert_eq!(f("x²; 2 @"), ("unexpected '@'".into(), 6, 7));
         assert_eq!(f("x;"), ("empty formula".into(), 2, 2));
         assert_eq!(f("x; y; 1"), ("only 2 formulas".into(), 4, 7));
+    }
+
+    #[test]
+    fn new_formula() {
+        assert!(fresh("sqrt(x) - 1", "exp(x) + y"));
+        assert!(fresh("sq", "s"));
+        assert!(!fresh("sqrt(x) - 1", "sqrt(x) - 2"));
+        assert!(!fresh("exp(x) - 1", "exp(x) - 1; expm1(x)"));
+        assert!(!fresh("", "exp(x)"));
     }
 
     #[test]
