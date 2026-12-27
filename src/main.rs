@@ -14,7 +14,7 @@ use expr::{g, Expr, Op};
 use map::*;
 use win::*;
 
-const KEYS: [&str; 49] = [
+const KEYS: [&str; 56] = [
     "7", "8", "9", "/", "(", ")", "del",
     "4", "5", "6", "*", "^", ",", "clear",
     "1", "2", "3", "-", "x", "y", "pi",
@@ -22,6 +22,7 @@ const KEYS: [&str; 49] = [
     "sqrt", "cbrt", "pow", "hypot", "max", "atan2", "exp",
     "sin", "cos", "tan", "asin", "acos", "atan", "expm1",
     "sinh", "cosh", "tanh", "log", "log1p", "log2", "log10",
+    "ceil", "round", "mod", "^2", "^3", "1/", ";",
 ];
 const COLS: i32 = 7;
 

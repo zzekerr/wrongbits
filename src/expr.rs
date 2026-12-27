@@ -4,7 +4,7 @@ pub const MAX: usize = 160;
 pub enum Op {
     X, Y, Num, Neg, Add, Sub, Mul, Div, Pow,
     Sqrt, Cbrt, Sin, Cos, Tan, Asin, Acos, Atan, Sinh, Cosh, Tanh,
-    Exp, Expm1, Ln, Ln1p, Log2, Log10, Abs, Floor, Ceil, Round, Hypot, Atan2, Min, Max,
+    Exp, Expm1, Ln, Ln1p, Log2, Log10, Abs, Floor, Ceil, Round, Hypot, Atan2, Min, Max, Mod,
 }
 
 const FUNCS: &[(&str, Op, usize)] = &[
@@ -15,7 +15,7 @@ const FUNCS: &[(&str, Op, usize)] = &[
     ("log2", Op::Log2, 1), ("log10", Op::Log10, 1), ("abs", Op::Abs, 1), ("floor", Op::Floor, 1),
     ("ceil", Op::Ceil, 1), ("round", Op::Round, 1),
     ("hypot", Op::Hypot, 2), ("atan2", Op::Atan2, 2), ("min", Op::Min, 2), ("max", Op::Max, 2),
-    ("pow", Op::Pow, 2),
+    ("pow", Op::Pow, 2), ("mod", Op::Mod, 2),
 ];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -48,7 +48,7 @@ const ALIASES: &[(&str, &str)] = &[
     ("root", "sqrt"), ("power", "pow"), ("lg", "log10"),
 ];
 
-const OTHER: [&str; 6] = ["sign", "cot", "sec", "csc", "mod", "sgn"];
+const OTHER: [&str; 5] = ["sign", "cot", "sec", "csc", "sgn"];
 
 fn dist(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
@@ -449,6 +449,10 @@ fn double(op: Op, a: f64, b: f64) -> f64 {
         Op::Round => a.round(),
         Op::Hypot => a.hypot(b),
         Op::Atan2 => a.atan2(b),
+        Op::Mod => {
+            let r = a % b;
+            if r != 0.0 && (r < 0.0) != (b < 0.0) { r + b } else { r }
+        }
         Op::Min | Op::Max if a.is_nan() || b.is_nan() => f64::NAN,
         Op::Min => a.min(b),
         Op::Max => a.max(b),
@@ -487,6 +491,10 @@ fn single(op: Op, a: f32, b: f32) -> f32 {
         Op::Round => a.round(),
         Op::Hypot => a.hypot(b),
         Op::Atan2 => a.atan2(b),
+        Op::Mod => {
+            let r = a % b;
+            if r != 0.0 && (r < 0.0) != (b < 0.0) { r + b } else { r }
+        }
         Op::Min | Op::Max if a.is_nan() || b.is_nan() => f32::NAN,
         Op::Min => a.min(b),
         Op::Max => a.max(b),
@@ -659,6 +667,7 @@ fn exact(op: Op, a: f64, b: f64, r: f64) -> bool {
         Op::Sqrt => times(r, r, a),
         Op::Pow if b == 2.0 => times(a, a, r),
         Op::Hypot => a == 0.0 || b == 0.0,
+        Op::Mod => r == a % b,
         _ => false,
     }
 }
@@ -681,6 +690,10 @@ fn gain(op: Op, a: f64, b: f64, r: f64) -> (f64, f64) {
         Op::Sinh => ((a * a.cosh() / r).abs(), 0.0),
         Op::Cosh => ((a * a.tanh()).abs(), 0.0),
         Op::Expm1 => ((a * a.exp() / r).abs(), 0.0),
+        Op::Mod => {
+            let k = (a / r.abs().min((b - r).abs())).abs();
+            (k, k)
+        }
         _ => (1.0, 1.0),
     }
 }
@@ -830,7 +843,8 @@ mod tests {
         assert_eq!(err("πr").0, "unknown 'πr' (pi?)");
         assert_eq!(err("sign(x)").0, "unknown 'sign'");
         assert_eq!(err("cot(x)").0, "unknown 'cot'");
-        assert_eq!(err("mod(x, 2)").0, "unknown 'mod'");
+        assert_eq!(err("sgn(x)").0, "unknown 'sgn'");
+        assert_eq!(err("mod(x)").0, "mod takes 2 arguments");
         assert!(!err("lgamma(x)").0.contains("log10"));
     }
 
@@ -939,6 +953,20 @@ mod tests {
             assert_eq!(times(a, b, a * b), a.mul_add(b, -(a * b)) == 0.0);
             assert_eq!(times(a / b, b, a), (a / b).mul_add(b, -a) == 0.0);
         }
+    }
+
+    #[test]
+    fn modulo() {
+        assert_eq!(at("mod(x, 3)", 7.0, 0.0).0, 1.0);
+        assert_eq!(at("mod(x, 3)", -7.0, 0.0).0, 2.0);
+        assert_eq!(at("mod(x, -3)", 7.0, 0.0).0, -2.0);
+        assert_eq!(at("mod(x, y)", 6.0, 3.0).0, 0.0);
+        assert!(at("mod(x, 0)", 1.0, 0.0).0.is_nan());
+        assert!(!unsure(at("mod(x, y)", 1e20, 0.3).2));
+        assert!(unsure(at("mod(x*pi, 1)", 1e20, 0.0).2));
+        assert!(unsure(at("mod(x*0.7/0.7, 3)", 3.0, 0.0).2));
+        let (d, f, _) = at("mod(x*0.1, 1)", 1e5 + 1.0, 0.0);
+        assert!(bits(f, d) > 8.0);
     }
 
     #[test]
