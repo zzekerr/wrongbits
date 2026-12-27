@@ -42,7 +42,7 @@ You can also pass a formula: `wrongbits.exe "sqrt(x*x + 1) - x"`
 
 ## Formulas
 
-`+ - * / ^`, `x`, `y`, `pi`, `e`, numbers like `1e-3` and `sqrt cbrt sin cos tan asin acos atan sinh cosh tanh exp expm1 log ln log1p log2 log10 abs floor hypot atan2 min max pow`.
+`+ - * / ^`, `x`, `y`, `pi`, `e`, numbers like `1e-3` and `sqrt cbrt sin cos tan asin acos atan sinh cosh tanh exp expm1 log ln log1p log2 log10 abs floor ceil round hypot atan2 min max pow`.
 
 `2x`, `xy`, `3sin(x)` and `(x+1)(x-1)` work too.
 

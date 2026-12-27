@@ -4,7 +4,7 @@ pub const MAX: usize = 160;
 pub enum Op {
     X, Y, Num, Neg, Add, Sub, Mul, Div, Pow,
     Sqrt, Cbrt, Sin, Cos, Tan, Asin, Acos, Atan, Sinh, Cosh, Tanh,
-    Exp, Expm1, Ln, Ln1p, Log2, Log10, Abs, Floor, Hypot, Atan2, Min, Max,
+    Exp, Expm1, Ln, Ln1p, Log2, Log10, Abs, Floor, Ceil, Round, Hypot, Atan2, Min, Max,
 }
 
 const FUNCS: &[(&str, Op, usize)] = &[
@@ -13,6 +13,7 @@ const FUNCS: &[(&str, Op, usize)] = &[
     ("sinh", Op::Sinh, 1), ("cosh", Op::Cosh, 1), ("tanh", Op::Tanh, 1), ("exp", Op::Exp, 1),
     ("expm1", Op::Expm1, 1), ("log", Op::Ln, 1), ("ln", Op::Ln, 1), ("log1p", Op::Ln1p, 1),
     ("log2", Op::Log2, 1), ("log10", Op::Log10, 1), ("abs", Op::Abs, 1), ("floor", Op::Floor, 1),
+    ("ceil", Op::Ceil, 1), ("round", Op::Round, 1),
     ("hypot", Op::Hypot, 2), ("atan2", Op::Atan2, 2), ("min", Op::Min, 2), ("max", Op::Max, 2),
     ("pow", Op::Pow, 2),
 ];
@@ -444,6 +445,8 @@ fn double(op: Op, a: f64, b: f64) -> f64 {
         Op::Log10 => a.log10(),
         Op::Abs => a.abs(),
         Op::Floor => a.floor(),
+        Op::Ceil => a.ceil(),
+        Op::Round => a.round(),
         Op::Hypot => a.hypot(b),
         Op::Atan2 => a.atan2(b),
         Op::Min | Op::Max if a.is_nan() || b.is_nan() => f64::NAN,
@@ -480,6 +483,8 @@ fn single(op: Op, a: f32, b: f32) -> f32 {
         Op::Log10 => a.log10(),
         Op::Abs => a.abs(),
         Op::Floor => a.floor(),
+        Op::Ceil => a.ceil(),
+        Op::Round => a.round(),
         Op::Hypot => a.hypot(b),
         Op::Atan2 => a.atan2(b),
         Op::Min | Op::Max if a.is_nan() || b.is_nan() => f32::NAN,
@@ -508,8 +513,8 @@ impl Expr {
             {
                 f64::INFINITY
             }
-            Op::Floor if c[n.a] > 0.0
-                && (d[n.a] - d[n.a].round()).abs() <= c[n.a] * f64::EPSILON * d[n.a].abs().max(1.0) =>
+            Op::Floor | Op::Ceil | Op::Round if c[n.a] > 0.0
+                && jump(n.op, d[n.a]) <= c[n.a] * f64::EPSILON * d[n.a].abs().max(1.0) =>
             {
                 f64::INFINITY
             }
@@ -619,6 +624,11 @@ pub fn leaf(op: Op) -> bool {
     matches!(op, Op::X | Op::Y | Op::Num)
 }
 
+fn jump(op: Op, a: f64) -> f64 {
+    let a = if op == Op::Round { a - 0.5 } else { a };
+    (a - a.round()).abs()
+}
+
 // mul_add ficava lento na web
 fn times(a: f64, b: f64, r: f64) -> bool {
     let cut = |v: f64| {
@@ -638,7 +648,7 @@ fn exact(op: Op, a: f64, b: f64, r: f64) -> bool {
     }
     match op {
         _ if r != 0.0 && r.abs() < 1e-290 => false,
-        Op::Neg | Op::Abs | Op::Floor | Op::Min | Op::Max => true,
+        Op::Neg | Op::Abs | Op::Floor | Op::Ceil | Op::Round | Op::Min | Op::Max => true,
         Op::Add | Op::Sub => {
             let b = if op == Op::Sub { -b } else { b };
             let v = r - a;
@@ -965,5 +975,10 @@ mod tests {
         assert!(unsure(at("floor(x*0.7/0.7)", 3.0, 0.0).2));
         assert!(unsure(at("floor(sqrt(x)^2)", 3.0, 0.0).2));
         assert!(!unsure(at("floor(x*0.7)", 3.0, 0.0).2));
+        assert!(unsure(at("ceil(x*0.7/0.7)", 3.0, 0.0).2));
+        assert!(!unsure(at("round(x*0.7/0.7)", 3.0, 0.0).2));
+        assert!(unsure(at("round(x*0.7/0.7 + 0.5)", 3.0, 0.0).2));
+        assert_eq!(at("ceil(x) + round(y)", 1.2, 2.5).0, 5.0);
+        assert_eq!(at("round(x)", -2.5, 0.0).0, -3.0);
     }
 }
