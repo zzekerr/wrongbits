@@ -35,6 +35,7 @@ Press B to color each pixel by the operation to blame:
 | W | pin the worst point on screen |
 | B | error / blame |
 | V | error / value |
+| S | save the map as png |
 | F11 / F | fullscreen |
 | Esc | unpin / leave fullscreen / leave the box |
 

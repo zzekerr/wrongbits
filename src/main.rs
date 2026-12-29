@@ -2,9 +2,12 @@
 
 mod expr;
 mod map;
+mod png;
 mod win;
 
 use std::cell::RefCell;
+use std::fs;
+use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::Mutex;
@@ -298,6 +301,20 @@ impl App {
             self.pin = Some(self.world(x, y));
             self.redraw();
         }
+    }
+
+    fn save(&mut self) {
+        if self.dirty {
+            self.compute();
+            self.dirty = false;
+        }
+        let data = png::png(&self.map, self.w as usize);
+        let name = (1..).map(|n| format!("wrongbits-{n}.png")).find(|n| !Path::new(n).exists()).unwrap();
+        let s = match fs::write(&name, data) {
+            Ok(_) => format!("wrongbits  |  saved {name}"),
+            Err(_) => "wrongbits  |  could not save".into(),
+        };
+        unsafe { SetWindowTextW(self.hwnd, wide(&s).as_ptr()) };
     }
 
     fn pixels(&mut self) -> &mut [u32] {
@@ -718,6 +735,9 @@ fn key(hwnd: H, code: usize) {
             }
             b'W' => {
                 with(|a| a.worst());
+            }
+            b'S' => {
+                with(|a| a.save());
             }
             b'V' | b'B' => {
                 with(|a| {
