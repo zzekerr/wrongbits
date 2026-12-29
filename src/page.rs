@@ -2,6 +2,7 @@ use std::fmt::Write;
 
 use crate::expr::{fresh, g, Expr, Op};
 use crate::map::*;
+use crate::png::png;
 use crate::{js, split};
 
 const MODES: [(&str, Mode); 3] = [("error", Mode::Error), ("blame", Mode::Blame), ("value", Mode::Value)];
@@ -530,6 +531,12 @@ impl Page {
                     self.set_mode(Mode::Error);
                 }
                 self.worst();
+            }
+            "s" => {
+                if let Some(v) = &self.shown {
+                    let px: Vec<u32> = self.back.iter().map(|c| c.swap_bytes() >> 8).collect();
+                    js::file(&png(&px, v.w));
+                }
             }
             "f" if full => js::call("", "exitFullscreen"),
             "f" => js::call("app", "requestFullscreen"),

@@ -1,6 +1,7 @@
 mod expr;
 mod map;
 mod page;
+mod png;
 
 use std::cell::RefCell;
 
@@ -16,6 +17,7 @@ extern "C" {
     fn post(worker: usize, job: *const u8, n: usize);
     fn link(s: *const u8, n: usize);
     fn later(ms: i32);
+    fn file(p: *const u8, n: usize);
 }
 
 pub mod js {
@@ -41,6 +43,10 @@ pub mod js {
 
     pub fn link(s: &str) {
         unsafe { super::link(s.as_ptr(), s.len()) }
+    }
+
+    pub fn file(b: &[u8]) {
+        unsafe { super::file(b.as_ptr(), b.len()) }
     }
 
     pub fn later(ms: i32) {

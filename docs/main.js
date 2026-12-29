@@ -28,6 +28,13 @@ const js = {
   },
   post: (k, p, n) => pool[k].postMessage(bytes(p, n).slice()),
   link: (p, n) => history.replaceState(null, '', '#' + str(p, n)),
+  file: (p, n) => {
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([bytes(p, n)], { type: 'image/png' }))
+    a.download = 'wrongbits.png'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  },
   later: ms => {
     clearTimeout(timer)
     timer = setTimeout(wasm.save, ms)
