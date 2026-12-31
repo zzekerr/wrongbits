@@ -97,7 +97,7 @@ impl Job {
         let v: Vec<f64> = job[..88].chunks(8).map(|b| f64::from_le_bytes(b.try_into().unwrap())).collect();
         let text = String::from_utf8_lossy(&job[88..]);
         if self.text != text {
-            self.exprs = split(&text).unwrap_or_default();
+            self.exprs = split(&text, false).unwrap_or_default();
             self.ops = ops(&self.exprs);
             self.text = text.into();
         }
@@ -456,7 +456,7 @@ impl Page {
     }
 
     fn take(&mut self, s: &str) -> Result<(), crate::expr::Fail> {
-        self.exprs = split(s)?;
+        self.exprs = split(s, false)?;
         self.ops = ops(&self.exprs);
         self.text = s.into();
         self.change();
@@ -686,7 +686,7 @@ impl Page {
         let id = format!("map{i}");
         let fit = |k| (js::get(&id, k) * self.dpr).round().max(1.0) as usize;
         let (w, h) = (fit("clientWidth"), fit("clientHeight"));
-        let exprs = split(f).unwrap_or_default();
+        let exprs = split(f, false).unwrap_or_default();
         let cut = if exprs.len() == 2 { w / 2 } else { w };
         let view = View { w, h, cx, cy: 0.0, scale: width / w as f64, cut, mode, lut: lut(), top: 0, end: h };
         let mut px = vec![0; w * h];

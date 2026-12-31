@@ -29,6 +29,7 @@ pub struct Node {
 #[derive(Clone, PartialEq)]
 pub struct Expr {
     pub nodes: Vec<Node>,
+    pub half: bool,
 }
 
 #[derive(Debug)]
@@ -393,10 +394,10 @@ pub fn parse(s: &str) -> R<Expr> {
     if p.peek() != 0 {
         return p.bad();
     }
-    Ok(Expr { nodes: p.nodes })
+    Ok(Expr { nodes: p.nodes, half: false })
 }
 
-pub fn split(s: &str) -> R<Vec<Expr>> {
+pub fn split(s: &str, half: bool) -> R<Vec<Expr>> {
     let mut out = Vec::new();
     let mut at = 0;
     for part in s.split(';') {
@@ -404,7 +405,8 @@ pub fn split(s: &str) -> R<Vec<Expr>> {
         if out.len() == 2 {
             return Err(Fail { msg: "only 2 formulas".into(), from: at - 1, to: at + n });
         }
-        out.push(parse(part).map_err(|f| Fail { from: f.from + at, to: f.to + at, ..f })?);
+        let e = parse(part).map_err(|f| Fail { from: f.from + at, to: f.to + at, ..f })?;
+        out.push(Expr { half, ..e });
         at += n + 1;
     }
     Ok(out)
@@ -503,13 +505,17 @@ fn single(op: Op, a: f32, b: f32) -> f32 {
 }
 
 impl Expr {
+    pub fn fit(&self, v: f32) -> f32 {
+        if self.half { round16(v as f64) } else { v }
+    }
+
     pub fn one(&self, i: usize, x: f32, y: f32, d: &mut [f64], f: &mut [f32], c: &mut [f64]) {
         let n = &self.nodes[i];
         (d[i], f[i]) = match n.op {
-            Op::X => (x as f64, x),
-            Op::Y => (y as f64, y),
-            Op::Num => (n.k, n.k as f32),
-            op => (double(op, d[n.a], d[n.b]), single(op, f[n.a], f[n.b])),
+            Op::X => (self.fit(x) as f64, self.fit(x)),
+            Op::Y => (self.fit(y) as f64, self.fit(y)),
+            Op::Num => (n.k, fit(n.k, self.half)),
+            op => (double(op, d[n.a], d[n.b]), self.fit(single(op, f[n.a], f[n.b]))),
         };
         c[i] = match n.op {
             Op::X | Op::Y => 0.0,
@@ -546,8 +552,8 @@ impl Expr {
     pub fn value(&self, i: usize, x: f32, y: f32, d: &[f64]) -> f64 {
         let n = &self.nodes[i];
         match n.op {
-            Op::X => x as f64,
-            Op::Y => y as f64,
+            Op::X => self.fit(x) as f64,
+            Op::Y => self.fit(y) as f64,
             Op::Num => n.k,
             op => double(op, d[n.a], d[n.b]),
         }
@@ -584,15 +590,13 @@ impl Expr {
 
     // erro só da operação: entradas certas, arredondadas pra f32
     pub fn local(&self, i: usize, d: &[f64]) -> f32 {
-        let n = self.nodes[i];
-        match n.op {
-            _ if leaf(n.op) => 0.0,
-            op if out(d[n.a]) || out(d[n.b]) => {
-                let (a, b) = (d[n.a] as f32, d[n.b] as f32);
-                bits(single(op, a, b), double(op, a as f64, b as f64))
-            }
-            op => bits(single(op, d[n.a] as f32, d[n.b] as f32), d[i]),
+        let (n, h) = (self.nodes[i], self.half);
+        if leaf(n.op) {
+            return 0.0;
         }
+        let (a, b) = (fit(d[n.a], h), fit(d[n.b], h));
+        let want = if out(d[n.a], h) || out(d[n.b], h) { double(n.op, a as f64, b as f64) } else { d[i] };
+        bits(self.fit(single(n.op, a, b)), want, h)
     }
 
     pub fn worst(&self, d: &[f64]) -> Option<(usize, f32)> {
@@ -699,42 +703,68 @@ fn gain(op: Op, a: f64, b: f64, r: f64) -> (f64, f64) {
 }
 
 // f64 já perdeu bits demais pra servir de referência pro f32
-pub fn unsure(c: f64) -> bool {
-    c > 268435456.0
+pub fn unsure(c: f64, half: bool) -> bool {
+    c > if half { 2199023255552.0 } else { 268435456.0 }
+}
+
+fn round16(v: f64) -> f32 {
+    if v == 0.0 || !v.is_finite() {
+        return v as f32;
+    }
+    let e = (v.to_bits() >> 52 & 2047) as i32 - 1023;
+    let ulp = 2f64.powi(e.max(-14) - 10);
+    let r = (v / ulp).round_ties_even() * ulp;
+    if r.abs() > 65504.0 { f32::INFINITY.copysign(v as f32) } else { r as f32 }
+}
+
+fn fit(v: f64, half: bool) -> f32 {
+    if half { round16(v) } else { v as f32 }
 }
 
 // f64 finito que não cabe em f32 normal
-fn out(v: f64) -> bool {
-    let f = v as f32;
-    v != 0.0 && v.is_finite() && (f.is_infinite() || f.abs() < f32::MIN_POSITIVE)
+fn out(v: f64, half: bool) -> bool {
+    let f = fit(v, half);
+    let min = if half { 6.103515625e-5 } else { f32::MIN_POSITIVE };
+    v != 0.0 && v.is_finite() && (f.is_infinite() || f.abs() < min)
 }
 
-fn order(v: f32) -> i64 {
-    let i = v.to_bits() as i32;
-    if i < 0 { i32::MIN as i64 - i as i64 } else { i as i64 }
+fn order(v: f32, half: bool) -> i64 {
+    let mut i = (v.to_bits() & 0x7fffffff) as i64;
+    if half {
+        let e = (i as i32 >> 23) - 127;
+        i = if v.is_infinite() {
+            31744
+        } else if e < -14 {
+            (v.abs() * 16777216.0) as i64
+        } else {
+            (i >> 13) - (112 << 10)
+        };
+    }
+    if v.is_sign_negative() { -i } else { i }
 }
 
 // bits errados: log2 da distância em ulps. -1 quando nem o f64 tem resposta
-pub fn bits(got: f32, want: f64) -> f32 {
+pub fn bits(got: f32, want: f64, half: bool) -> f32 {
     if want.is_nan() {
         return -1.0;
     }
     if got.is_nan() {
         return 32.0;
     }
-    if out(want) {
+    if out(want, half) {
         let r = ((got as f64 - want) / want).abs();
-        return if got == 0.0 || got.is_infinite() { 32.0 } else { (r as f32 * 8388608.0 + 1.0).log2().min(32.0) };
+        let ulps = r as f32 * if half { 1024.0 } else { 8388608.0 };
+        return if got == 0.0 || got.is_infinite() { 32.0 } else { (ulps + 1.0).log2().min(32.0) };
     }
-    ((order(got) - order(want as f32)).unsigned_abs() as f32 + 1.0).log2()
+    ((order(got, half) - order(fit(want, half), half)).unsigned_abs() as f32 + 1.0).log2()
 }
 
 // bits errados em passos de 1/8, sem log2
-pub fn step(got: f32, want: f64) -> usize {
-    if out(want) {
-        return (bits(got, want) * 8.0) as usize;
+pub fn step(got: f32, want: f64, half: bool) -> usize {
+    if out(want, half) {
+        return (bits(got, want, half) * 8.0) as usize;
     }
-    let u = (order(got) - order(want as f32)).unsigned_abs() as f32 + 1.0;
+    let u = (order(got, half) - order(fit(want, half), half)).unsigned_abs() as f32 + 1.0;
     (((u.to_bits() >> 20) - (127 << 3)) as usize).min(256)
 }
 
@@ -850,10 +880,10 @@ mod tests {
 
     #[test]
     fn two() {
-        assert_eq!(split("x + 1").unwrap().len(), 1);
-        let v = split("exp(x) - 1; expm1(x)").unwrap();
+        assert_eq!(split("x + 1", false).unwrap().len(), 1);
+        let v = split("exp(x) - 1; expm1(x)", false).unwrap();
         assert!(v.len() == 2 && v[1] == parse("expm1(x)").unwrap());
-        let f = |s: &str| split(s).err().map(|f| (f.msg, f.from, f.to)).unwrap();
+        let f = |s: &str| split(s, false).err().map(|f| (f.msg, f.from, f.to)).unwrap();
         assert_eq!(f("x²; 2 @"), ("unexpected '@'".into(), 6, 7));
         assert_eq!(f("x;"), ("empty formula".into(), 2, 2));
         assert_eq!(f("x; y; 1"), ("only 2 formulas".into(), 4, 7));
@@ -910,34 +940,34 @@ mod tests {
 
     #[test]
     fn steps() {
-        assert_eq!(step(1.0, 1.0), 0);
+        assert_eq!(step(1.0, 1.0, false), 0);
         for (got, want) in [(1.0001f32, 1.0), (3.0, 2.0), (1e-3, 1.1e-3), (-1.0, 1.0)] {
-            let s = step(got, want) as f32;
-            assert!((s - bits(got, want) * 8.0).abs() < 2.0);
+            let s = step(got, want, false) as f32;
+            assert!((s - bits(got, want, false) * 8.0).abs() < 2.0);
         }
     }
 
     #[test]
     fn reference() {
-        assert!(unsure(at("(x+1)-x", 2f32.powi(60), 0.0).2));
-        assert!(unsure(at("sqrt(x*x+1)-x", 1e9, 0.0).2));
-        assert!(unsure(at("exp(x)-1", 1e-17, 0.0).2));
-        assert!(unsure(at("1-cos(x)", 1e-9, 0.0).2));
-        assert!(!unsure(at("x-x", 3.0, 0.0).2));
-        assert!(!unsure(at("x*y - y*x", 3.1, 1.7).2));
-        assert!(!unsure(at("(x+y)-(y+x)", 3.1, 1.7).2));
-        assert!(!unsure(at("sin(x)-sin(y)", 0.7, 0.7).2));
-        assert!(!unsure(at("y*y-x*x", 0.7, 0.7).2));
-        assert!(!unsure(at("exp(x)-exp(y)", 0.7, 0.7).2));
-        assert!(!unsure(at("sqrt(x*x+1)-x", 3000.0, 0.0).2));
+        assert!(unsure(at("(x+1)-x", 2f32.powi(60), 0.0).2, false));
+        assert!(unsure(at("sqrt(x*x+1)-x", 1e9, 0.0).2, false));
+        assert!(unsure(at("exp(x)-1", 1e-17, 0.0).2, false));
+        assert!(unsure(at("1-cos(x)", 1e-9, 0.0).2, false));
+        assert!(!unsure(at("x-x", 3.0, 0.0).2, false));
+        assert!(!unsure(at("x*y - y*x", 3.1, 1.7).2, false));
+        assert!(!unsure(at("(x+y)-(y+x)", 3.1, 1.7).2, false));
+        assert!(!unsure(at("sin(x)-sin(y)", 0.7, 0.7).2, false));
+        assert!(!unsure(at("y*y-x*x", 0.7, 0.7).2, false));
+        assert!(!unsure(at("exp(x)-exp(y)", 0.7, 0.7).2, false));
+        assert!(!unsure(at("sqrt(x*x+1)-x", 3000.0, 0.0).2, false));
         for s in ["x/2 - x*0.5", "sqrt(x*x)-abs(x)", "x^2-x*x", "x*x/x-x", "hypot(x,0)-abs(x)", "x/4-x*0.25"] {
-            assert!(!unsure(at(s, 3.3, 0.0).2), "{s}");
+            assert!(!unsure(at(s, 3.3, 0.0).2, false), "{s}");
         }
-        assert!(unsure(at("acos(cos(x))", 1e-9, 0.0).2));
-        assert!(unsure(at("acos(1-x*x)", 1e-9, 0.0).2));
-        assert!(unsure(at("(x*1e-200)*1e-200*1e300*1e300", 1.0, 0.0).2));
-        assert!(unsure(at("sin(x*1e30)", 1.0, 0.0).2));
-        assert!(!unsure(at("x - 0.1", 0.1, 0.0).2));
+        assert!(unsure(at("acos(cos(x))", 1e-9, 0.0).2, false));
+        assert!(unsure(at("acos(1-x*x)", 1e-9, 0.0).2, false));
+        assert!(unsure(at("(x*1e-200)*1e-200*1e300*1e300", 1.0, 0.0).2, false));
+        assert!(unsure(at("sin(x*1e30)", 1.0, 0.0).2, false));
+        assert!(!unsure(at("x - 0.1", 0.1, 0.0).2, false));
     }
 
     #[test]
@@ -962,29 +992,47 @@ mod tests {
         assert_eq!(at("mod(x, -3)", 7.0, 0.0).0, -2.0);
         assert_eq!(at("mod(x, y)", 6.0, 3.0).0, 0.0);
         assert!(at("mod(x, 0)", 1.0, 0.0).0.is_nan());
-        assert!(!unsure(at("mod(x, y)", 1e20, 0.3).2));
-        assert!(unsure(at("mod(x*pi, 1)", 1e20, 0.0).2));
-        assert!(unsure(at("mod(x*0.7/0.7, 3)", 3.0, 0.0).2));
+        assert!(!unsure(at("mod(x, y)", 1e20, 0.3).2, false));
+        assert!(unsure(at("mod(x*pi, 1)", 1e20, 0.0).2, false));
+        assert!(unsure(at("mod(x*0.7/0.7, 3)", 3.0, 0.0).2, false));
         let (d, f, _) = at("mod(x*0.1, 1)", 1e5 + 1.0, 0.0);
-        assert!(bits(f, d) > 8.0);
+        assert!(bits(f, d, false) > 8.0);
     }
 
     #[test]
     fn cancel() {
         let (d, f, _) = at("sqrt(x*x + 1) - x", 3000.0, 0.0);
-        assert!(bits(f, d) > 10.0);
+        assert!(bits(f, d, false) > 10.0);
         let (d, f, _) = at("1 / (sqrt(x*x + 1) + x)", 3000.0, 0.0);
-        assert!(bits(f, d) < 2.0);
-        assert_eq!(bits(1.0, 1.0), 0.0);
-        assert_eq!(bits(f32::NAN, f64::NAN), -1.0);
+        assert!(bits(f, d, false) < 2.0);
+        assert_eq!(bits(1.0, 1.0, false), 0.0);
+        assert_eq!(bits(f32::NAN, f64::NAN, false), -1.0);
+    }
+
+    #[test]
+    fn small_float() {
+        for (v, r) in [(0.1, 0.0999755859375), (-0.1, -0.0999755859375), (1.0 / 3.0, 0.333251953125),
+                       (65519.0, 65504.0), (65520.0, f32::INFINITY), (2049.0, 2048.0), (2051.0, 2052.0),
+                       (1e-7, 1.1920929e-7), (2e-8, 0.0)] {
+            assert_eq!(round16(v), r);
+        }
+        let n = |v: f64| order(round16(v), true);
+        assert_eq!((n(6e-8), n(6.103515625e-5), n(1.0), n(65504.0), n(1e9)), (1, 1024, 15360, 31743, 31744));
+        assert_eq!(n(-1.0), -15360);
+        let e = split("x*x - 1", true).unwrap().remove(0);
+        let (d, f, _) = e.eval(1.1, 0.0);
+        assert_eq!(d[0], 1.099609375);
+        assert!(bits(f[4], d[4], true) > 0.5 && bits(f[4], d[4], true) < 4.0);
+        let (d, f, _) = e.eval(300.0, 0.0);
+        assert!(f[4].is_infinite() && bits(f[4], d[4], true) == 32.0);
     }
 
     #[test]
     fn range() {
         for (s, x) in [("exp(x)", 100.0), ("x*x", 1e-25), ("exp(-x)", 100.0)] {
             let (d, f, _) = at(s, x, 0.0);
-            assert!(bits(f, d) > 4.0, "{s}");
-            assert!(step(f, d) > 32, "{s}");
+            assert!(bits(f, d, false) > 4.0, "{s}");
+            assert!(step(f, d, false) > 32, "{s}");
         }
         let e = parse("sqrt(x*x+y*y)").unwrap();
         let (d, _, _) = e.eval(1e20, 1e20);
@@ -1000,12 +1048,12 @@ mod tests {
         let (d, f, _) = at("min(sqrt(x), 1)", -1.0, 0.0);
         assert!(d.is_nan() && f.is_nan());
         assert!(at("max(1, sqrt(x))", -1.0, 0.0).0.is_nan());
-        assert!(unsure(at("floor(x*0.7/0.7)", 3.0, 0.0).2));
-        assert!(unsure(at("floor(sqrt(x)^2)", 3.0, 0.0).2));
-        assert!(!unsure(at("floor(x*0.7)", 3.0, 0.0).2));
-        assert!(unsure(at("ceil(x*0.7/0.7)", 3.0, 0.0).2));
-        assert!(!unsure(at("round(x*0.7/0.7)", 3.0, 0.0).2));
-        assert!(unsure(at("round(x*0.7/0.7 + 0.5)", 3.0, 0.0).2));
+        assert!(unsure(at("floor(x*0.7/0.7)", 3.0, 0.0).2, false));
+        assert!(unsure(at("floor(sqrt(x)^2)", 3.0, 0.0).2, false));
+        assert!(!unsure(at("floor(x*0.7)", 3.0, 0.0).2, false));
+        assert!(unsure(at("ceil(x*0.7/0.7)", 3.0, 0.0).2, false));
+        assert!(!unsure(at("round(x*0.7/0.7)", 3.0, 0.0).2, false));
+        assert!(unsure(at("round(x*0.7/0.7 + 0.5)", 3.0, 0.0).2, false));
         assert_eq!(at("ceil(x) + round(y)", 1.2, 2.5).0, 5.0);
         assert_eq!(at("round(x)", -2.5, 0.0).0, -3.0);
     }

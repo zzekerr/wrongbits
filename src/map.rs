@@ -144,15 +144,15 @@ pub fn tint(t: f32) -> u32 {
 }
 
 pub fn short(e: &Expr, x: f32, y: f32) -> (String, u32) {
-    let (d, f, c) = e.eval(x, y);
+    let ((d, f, c), h) = (e.eval(x, y), e.half);
     let r = e.nodes.len() - 1;
     if d[r].is_nan() {
         return ("nan".into(), DARK);
     }
-    if unsure(c[r]) {
+    if unsure(c[r], h) {
         return ("f64?".into(), DARK);
     }
-    let b = bits(f[r], d[r]);
+    let b = bits(f[r], d[r], h);
     (format!("{b:.1} bits"), tint(b))
 }
 
@@ -228,11 +228,11 @@ impl View {
                 *p = value_color(d[r]);
                 continue;
             }
-            if unsure(c[r]) {
+            if unsure(c[r], expr.half) {
                 *p = stripe(px, py, SHAKY);
                 continue;
             }
-            let t = if f[r].is_nan() { 256 } else { step(f[r], d[r]) };
+            let t = if f[r].is_nan() { 256 } else { step(f[r], d[r], expr.half) };
             st.sum[side] += t as f64 / 8.0;
             st.n[side] += 1;
             st.bad[side] += (t > 64) as u32;
@@ -257,12 +257,13 @@ pub fn hover(exprs: &[Expr], side: usize, fx: f32, fy: f32) -> Vec<(String, u32)
     let Some(e) = exprs.get(side) else {
         return out;
     };
-    let (d, f, c) = e.eval(fx, fy);
+    let ((d, f, c), h) = (e.eval(fx, fy), e.half);
+    let kind = if h { "f16" } else { "f32" };
     let r = e.nodes.len() - 1;
-    let b = bits(f[r], d[r]);
+    let b = bits(f[r], d[r], h);
     if b < 0.0 {
         out.push(("nan, even in f64".into(), LIGHT));
-    } else if unsure(c[r]) {
+    } else if unsure(c[r], h) {
         out.push((format!("f64 unsure  ~{:.0} bits left", (52.0 - c[r].log2()).max(0.0)), DARK));
     } else {
         let ulps = (2f64.powf(b as f64) - 1.0).round();
@@ -276,13 +277,13 @@ pub fn hover(exprs: &[Expr], side: usize, fx: f32, fy: f32) -> Vec<(String, u32)
     if let Some((w, t)) = worst {
         out.push((format!("worst {}  {t:.1} bits", e.name(w)), tint(t)));
     }
-    out.push((format!("x    {}", g(fx as f64, 9)), LIGHT));
-    out.push((format!("y    {}", g(fy as f64, 9)), LIGHT));
+    out.push((format!("x    {}", g(e.fit(fx) as f64, 9)), LIGHT));
+    out.push((format!("y    {}", g(e.fit(fy) as f64, 9)), LIGHT));
     out.push((format!("f64  {}", g(d[r], 17)), LIGHT));
-    out.push((format!("f32  {}", g(f[r] as f64, 9)), LIGHT));
+    out.push((format!("{kind}  {}", g(f[r] as f64, 9)), LIGHT));
     let worst = worst.map(|w| w.0);
     out.push((String::new(), LIGHT));
-    out.push((format!("{:<26}{:>5}  {}", "  op", "bits", "f32"), rgb(120, 122, 130)));
+    out.push((format!("{:<26}{:>5}  {}", "  op", "bits", kind), rgb(120, 122, 130)));
     let mut stack = vec![(r, 0)];
     while let Some((i, depth)) = stack.pop() {
         let n = e.nodes[i];

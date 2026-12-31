@@ -71,6 +71,7 @@ struct App {
     tracking: bool,
     dirty: bool,
     mode: Mode,
+    half: bool,
     press: Option<(i32, i32)>,
     typing: bool,
     pin: Option<(f64, f64)>,
@@ -634,7 +635,7 @@ impl App {
     }
 
     fn home(&mut self) {
-        if expr::split(PRESETS[self.preset].0).is_ok_and(|e| e == self.exprs) {
+        if expr::split(PRESETS[self.preset].0, self.half).is_ok_and(|e| e == self.exprs) {
             self.reset();
         } else {
             self.look(0.0, 0.0, 4.0);
@@ -645,7 +646,7 @@ impl App {
     fn set_formula(&mut self, s: &str) {
         self.fresh |= expr::fresh(&self.typed, s);
         self.typed = s.into();
-        match expr::split(s) {
+        match expr::split(s, self.half) {
             Ok(e) => {
                 if e != self.exprs {
                     self.ops = ops(&e);
@@ -677,7 +678,8 @@ impl App {
             Mode::Blame => "blame",
             Mode::Value => "value",
         };
-        unsafe { SetWindowTextW(self.hwnd, wide(&format!("wrongbits  |  {mode}")).as_ptr()) };
+        let kind = if self.half { "  |  f16" } else { "" };
+        unsafe { SetWindowTextW(self.hwnd, wide(&format!("wrongbits  |  {mode}{kind}")).as_ptr()) };
     }
 }
 
@@ -735,6 +737,15 @@ fn key(hwnd: H, code: usize) {
             }
             b'W' => {
                 with(|a| a.worst());
+            }
+            b'H' => {
+                with(|a| {
+                    a.half = !a.half;
+                    a.exprs.iter_mut().for_each(|e| e.half = a.half);
+                    a.dirty = true;
+                    a.title();
+                    a.redraw();
+                });
             }
             b'S' => {
                 with(|a| a.save());
@@ -1005,7 +1016,7 @@ fn main() {
                 exprs: Vec::new(), ops: Vec::new(), cut: 0.5, grip: false,
                 typed: String::new(), fresh: false,
                 error: String::new(), span: None, preset: 0, cx: 0.0, cy: 0.0, scale: 1.0,
-                mouse: None, drag: None, tracking: false, dirty: true, mode: Mode::Error,
+                mouse: None, drag: None, tracking: false, dirty: true, mode: Mode::Error, half: false,
                 press: None, pin: None, typing: false, stats: Stats::default(),
             })
         });
