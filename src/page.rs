@@ -367,7 +367,7 @@ impl Page {
             let p = self.pin.or(self.mouse.map(|m| world(v, m.0.floor(), m.1.floor())));
             if let Some(p) = p {
                 let side = (screen(v, p).0 >= v.cut as f64) as usize;
-                for (s, c) in hover(&self.exprs, side, p.0 as f32, p.1 as f32) {
+                for (s, c) in hover(&self.exprs, None, side, p.0 as f32, p.1 as f32) {
                     out += &div(&s, &format!("#{:06x}", c.swap_bytes() >> 8));
                 }
             }

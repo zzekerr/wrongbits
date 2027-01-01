@@ -252,7 +252,7 @@ impl View {
     }
 }
 
-pub fn hover(exprs: &[Expr], side: usize, fx: f32, fy: f32) -> Vec<(String, u32)> {
+pub fn hover(exprs: &[Expr], fix: Option<&(String, Expr)>, side: usize, fx: f32, fy: f32) -> Vec<(String, u32)> {
     let mut out = Vec::new();
     let Some(e) = exprs.get(side) else {
         return out;
@@ -276,6 +276,14 @@ pub fn hover(exprs: &[Expr], side: usize, fx: f32, fy: f32) -> Vec<(String, u32)
     let worst = e.worst(&d);
     if let Some((w, t)) = worst {
         out.push((format!("worst {}  {t:.1} bits", e.name(w)), tint(t)));
+    }
+    if let Some((s, e)) = fix.filter(|_| !unsure(c[r], h)) {
+        let (d, f, _) = e.eval(fx, fy);
+        let r = e.nodes.len() - 1;
+        if (0.0..b - 2.0).contains(&bits(f[r], d[r], h)) {
+            let dots = if s.len() > 44 { "..." } else { "" };
+            out.push((format!("fix  {s:.44}{dots}"), rgb(120, 200, 140)));
+        }
     }
     out.push((format!("x    {}", g(e.fit(fx) as f64, 9)), LIGHT));
     out.push((format!("y    {}", g(e.fit(fy) as f64, 9)), LIGHT));

@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod expr;
+mod fix;
 mod map;
 mod png;
 mod win;
@@ -56,6 +57,7 @@ struct App {
     map: Vec<u32>,
     exprs: Vec<Expr>,
     ops: Vec<(Op, String)>,
+    fix: Option<(String, Expr)>,
     cut: f64,
     grip: bool,
     typed: String,
@@ -386,7 +388,8 @@ impl App {
             out.push(("almost all nan here, R resets the view".into(), rgb(255, 200, 100)));
         }
         if let Some((x, y)) = self.pin.or(near.map(|(x, y)| self.world(x, y))) {
-            out.extend(hover(&self.exprs, self.side(self.screen(x, y).0), x as f32, y as f32));
+            let side = self.side(self.screen(x, y).0);
+            out.extend(hover(&self.exprs, self.fix.as_ref(), side, x as f32, y as f32));
         }
         if out.len() > room {
             out.truncate(room);
@@ -650,6 +653,7 @@ impl App {
             Ok(e) => {
                 if e != self.exprs {
                     self.ops = ops(&e);
+                    self.fix = fix::fix(&e);
                     self.exprs = e;
                     self.dirty = true;
                 }
@@ -742,10 +746,17 @@ fn key(hwnd: H, code: usize) {
                 with(|a| {
                     a.half = !a.half;
                     a.exprs.iter_mut().for_each(|e| e.half = a.half);
+                    a.fix = fix::fix(&a.exprs);
                     a.dirty = true;
                     a.title();
                     a.redraw();
                 });
+            }
+            b'X' => {
+                if let Some((edit, Some(f))) = with(|a| (a.edit, a.fix.clone().filter(|_| a.error.is_empty()))) {
+                    let s = format!("{}; {}", String::from_utf16_lossy(&read(edit)), f.0);
+                    unsafe { SetWindowTextW(edit, wide(&s).as_ptr()) };
+                }
             }
             b'S' => {
                 with(|a| a.save());
@@ -1013,7 +1024,7 @@ fn main() {
             *a.borrow_mut() = Some(App {
                 hwnd, edit, mem, bitmap: 0, bits: null_mut(),
                 w: 0, h: 0, u, cw: size.cx, line: size.cy + (2.0 * u) as i32, map: Vec::new(),
-                exprs: Vec::new(), ops: Vec::new(), cut: 0.5, grip: false,
+                exprs: Vec::new(), ops: Vec::new(), fix: None, cut: 0.5, grip: false,
                 typed: String::new(), fresh: false,
                 error: String::new(), span: None, preset: 0, cx: 0.0, cy: 0.0, scale: 1.0,
                 mouse: None, drag: None, tracking: false, dirty: true, mode: Mode::Error, half: false,

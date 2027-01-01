@@ -35,6 +35,7 @@ Press B to color each pixel by the operation to blame:
 | W | pin the worst point on screen |
 | B | error / blame |
 | V | error / value |
+| X | compare with the fix |
 | H | f32 / f16 |
 | S | save the map as png |
 | F11 / F | fullscreen |
@@ -69,6 +70,8 @@ rustc --edition 2021 --crate-type cdylib --target wasm32-unknown-unknown -C opt-
 ## How it works
 
 Every pixel runs the formula in `f32` and in `f64`. Error is `log2(ulps + 1)`, where ulps is the distance between `f32` and `f64` rounded to `f32`. In the tree each operation runs in `f32` on the exact inputs rounded to `f32`, so it shows only its own error: in `1 - cos(x)` it's the `-`, not the `cos`. Blame picks the worst one. Where `f64` breaks too the map has purple stripes (`f64?`). Gray stripes are `nan`. In `f16` mode every result is rounded to 16 bits.
+
+The green line is a better way to write it. X puts it on the other side.
 
 ## License
 
