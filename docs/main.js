@@ -110,7 +110,7 @@ async function start() {
   send(location.hash.slice(1))
   wasm.start(n, devicePixelRatio)
   listen()
-  for (let i = 0; i < 6; i++) setTimeout(() => wasm.thumb(i), 200)
+  for (let i = 0; i < 9; i++) setTimeout(() => wasm.thumb(i), 200)
 }
 
 start().catch(fail)

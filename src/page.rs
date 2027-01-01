@@ -8,13 +8,16 @@ use crate::{js, split};
 
 const MODES: [(&str, Mode); 3] = [("error", Mode::Error), ("blame", Mode::Blame), ("value", Mode::Value)];
 
-const MAPS: [(&str, f64, f64, Mode, &str); 6] = [
-    ("sqrt(x*x + y*y) - 1", 0.0, 4.0, Mode::Error, "the ring is where the result is near 0"),
-    ("sin(exp(x + 2)) - y", 0.0, 4.0, Mode::Blame, "colored by operation"),
-    ("(1 - cos(x)) / (x*x)", 0.0, 0.02, Mode::Error, "should be about 0.5"),
-    ("sqrt(x + 1) - sqrt(x); 1 / (sqrt(x + 1) + sqrt(x))", 5e5, 1e6, Mode::Error, "the right side is the fix"),
-    ("x*x - y*y; (x + y) * (x - y)", 0.0, 4.0, Mode::Error, "no cross on the right side"),
-    ("exp(x) - 1; expm1(x)", 0.0, 0.002, Mode::Error, "why <code>expm1</code> exists"),
+const MAPS: [(&str, f64, f64, Mode, bool, &str); 9] = [
+    ("sqrt(x*x + y*y) - 1", 0.0, 4.0, Mode::Error, false, "the ring is where the result is near 0"),
+    ("sin(exp(x + 2)) - y", 0.0, 4.0, Mode::Blame, false, "colored by operation"),
+    ("(1 - cos(x)) / (x*x)", 0.0, 0.02, Mode::Error, false, "should be about 0.5"),
+    ("sqrt(x + 1) - sqrt(x); 1 / (sqrt(x + 1) + sqrt(x))", 5e5, 1e6, Mode::Error, false, "the right side is the fix"),
+    ("x*x - y*y; (x + y) * (x - y)", 0.0, 4.0, Mode::Error, false, "no cross on the right side"),
+    ("exp(x) - 1; expm1(x)", 0.0, 0.002, Mode::Error, false, "why <code>expm1</code> exists"),
+    ("sqrt(x*x + y*y); hypot(x, y)", 0.0, 8e19, Mode::Error, false, "<code>x*x</code> is too big for <code>f32</code>"),
+    ("mod(x*y, 1)", 1000.0, 40.0, Mode::Error, false, "gets worse away from 0"),
+    ("sin(x*x + y*y)", 0.0, 24.0, Mode::Error, true, "<code>f16</code> runs out of digits fast"),
 ];
 
 const STATS: usize = 43;
@@ -707,19 +710,20 @@ impl Page {
         js::draw("bits", &cells, 640);
 
         let mut out = String::new();
-        for (i, (f, x, width, m, s)) in MAPS.iter().enumerate() {
-            let _ = write!(out, "<a href=\"#f={}&amp;x={}&amp;w={}&amp;m={}\"><canvas id=\"map{i}\"></canvas>\
-                                 <code>{f}</code><span>{s}</span></a>", encode(f), g(*x, 12), g(*width, 6), name(*m));
+        for (i, (f, x, width, m, half, s)) in MAPS.iter().enumerate() {
+            let _ = write!(out, "<a href=\"#f={}&amp;x={}&amp;w={}&amp;m={}{}\"><canvas id=\"map{i}\"></canvas>\
+                                 <code>{f}</code><span>{s}</span></a>", encode(f), g(*x, 12), g(*width, 6),
+                             name(*m), if *half { "&amp;t=f16" } else { "" });
         }
         js::set("maps", "innerHTML", &out);
     }
 
     pub fn thumb(&self, i: usize) {
-        let (f, cx, width, mode, _) = MAPS[i];
+        let (f, cx, width, mode, half, _) = MAPS[i];
         let id = format!("map{i}");
         let fit = |k| (js::get(&id, k) * self.dpr).round().max(1.0) as usize;
         let (w, h) = (fit("clientWidth"), fit("clientHeight"));
-        let exprs = split(f, false).unwrap_or_default();
+        let exprs = split(f, half).unwrap_or_default();
         let cut = if exprs.len() == 2 { w / 2 } else { w };
         let view = View { w, h, cx, cy: 0.0, scale: width / w as f64, cut, mode, lut: lut(), top: 0, end: h };
         let mut px = vec![0; w * h];
