@@ -88,18 +88,21 @@ fn hatch(c: [u32; 2]) -> String {
 #[derive(Default)]
 pub struct Job {
     text: String,
+    half: bool,
     exprs: Vec<Expr>,
     ops: Vec<(Op, String)>,
 }
 
 impl Job {
     pub fn run(&mut self, job: &[u8]) -> Vec<u8> {
-        let v: Vec<f64> = job[..88].chunks(8).map(|b| f64::from_le_bytes(b.try_into().unwrap())).collect();
-        let text = String::from_utf8_lossy(&job[88..]);
-        if self.text != text {
-            self.exprs = split(&text, false).unwrap_or_default();
+        let v: Vec<f64> = job[..96].chunks(8).map(|b| f64::from_le_bytes(b.try_into().unwrap())).collect();
+        let text = String::from_utf8_lossy(&job[96..]);
+        let half = v[11] != 0.0;
+        if self.text != text || self.half != half {
+            self.exprs = split(&text, half).unwrap_or_default();
             self.ops = ops(&self.exprs);
             self.text = text.into();
+            self.half = half;
         }
         let view = View {
             w: v[0] as usize, h: v[1] as usize, cx: v[2], cy: v[3], scale: v[4], cut: v[5] as usize,
@@ -154,6 +157,7 @@ pub struct Page {
     cy: f64,
     scale: f64,
     mode: Mode,
+    half: bool,
     cut: f64,
     typed: String,
     fresh: bool,
@@ -187,7 +191,8 @@ pub struct Page {
 impl Default for Page {
     fn default() -> Page {
         Page {
-            w: 1, h: 1, dpr: 1.0, cx: 0.0, cy: 0.0, scale: 1.0, mode: Mode::Error, cut: 0.5,
+            w: 1, h: 1, dpr: 1.0, cx: 0.0, cy: 0.0, scale: 1.0, mode: Mode::Error, half: false,
+            cut: 0.5,
             typed: String::new(), fresh: false,
             text: String::new(), exprs: Vec::new(), ops: Vec::new(), fail: None, mark: (0, 0),
             at: 0, workers: 0, idle: Vec::new(), bands: Vec::new(), busy: Vec::new(), left: 0,
@@ -267,7 +272,7 @@ impl Page {
         self.busy[k] = from;
         let mut b = Vec::new();
         for x in [v.w as f64, v.h as f64, v.cx, v.cy, v.scale, v.cut as f64, v.mode as i32 as f64,
-                  v.top as f64, v.end as f64, from as f64, n as f64] {
+                  v.top as f64, v.end as f64, from as f64, n as f64, self.half as i32 as f64] {
             b.extend(x.to_le_bytes());
         }
         b.extend(self.text.bytes());
@@ -437,6 +442,9 @@ impl Page {
         let width = self.scale * self.w as f64;
         let mut s = format!("f={}&x={}&y={}&w={}&m={}", encode(&self.text), g(self.cx, 12), g(self.cy, 12), g(width, 6),
                             name(self.mode));
+        if self.half {
+            s += "&t=f16";
+        }
         if let Some(p) = self.pin {
             let _ = write!(s, "&p={},{}", g(p.0, 12), g(p.1, 12));
         }
@@ -456,7 +464,7 @@ impl Page {
     }
 
     fn take(&mut self, s: &str) -> Result<(), crate::expr::Fail> {
-        self.exprs = split(s, false)?;
+        self.exprs = split(s, self.half)?;
         self.ops = ops(&self.exprs);
         self.text = s.into();
         self.change();
@@ -519,6 +527,13 @@ impl Page {
         self.change();
     }
 
+    fn set_half(&mut self, on: bool) {
+        self.half = on;
+        self.exprs.iter_mut().for_each(|e| e.half = on);
+        js::set("h", "className", if on { "on" } else { "" });
+        self.change();
+    }
+
     pub fn press(&mut self, k: &str, back: bool) {
         let full = js::get("", "fullscreenElement") != 0.0;
         match k {
@@ -532,6 +547,7 @@ impl Page {
                 }
                 self.worst();
             }
+            "h" => self.set_half(!self.half),
             "s" => {
                 if let Some(v) = &self.shown {
                     let px: Vec<u32> = self.back.iter().map(|c| c.swap_bytes() >> 8).collect();
@@ -649,6 +665,9 @@ impl Page {
         let m = MODES.iter().find(|m| m.0 == find("m")).map_or(Mode::Error, |m| m.1);
         if m != self.mode {
             self.set_mode(m);
+        }
+        if self.half != (find("t") == "f16") {
+            self.set_half(!self.half);
         }
         self.write(find("f"));
         if self.exprs.is_empty() {
