@@ -1,6 +1,7 @@
 use std::fmt::Write;
 
 use crate::expr::{fresh, g, Expr, Op};
+use crate::fix::fix;
 use crate::map::*;
 use crate::png::png;
 use crate::{js, split};
@@ -164,6 +165,7 @@ pub struct Page {
     text: String,
     exprs: Vec<Expr>,
     ops: Vec<(Op, String)>,
+    fix: Option<(String, Expr)>,
     fail: Option<String>,
     mark: (usize, usize),
     at: usize,
@@ -194,7 +196,7 @@ impl Default for Page {
             w: 1, h: 1, dpr: 1.0, cx: 0.0, cy: 0.0, scale: 1.0, mode: Mode::Error, half: false,
             cut: 0.5,
             typed: String::new(), fresh: false,
-            text: String::new(), exprs: Vec::new(), ops: Vec::new(), fail: None, mark: (0, 0),
+            text: String::new(), exprs: Vec::new(), ops: Vec::new(), fix: None, fail: None, mark: (0, 0),
             at: 0, workers: 0, idle: Vec::new(), bands: Vec::new(), busy: Vec::new(), left: 0,
             job: None, next: Vec::new(), sum: Stats::default(),
             shown: None, back: Vec::new(), px: Vec::new(), stats: Stats::default(),
@@ -367,7 +369,7 @@ impl Page {
             let p = self.pin.or(self.mouse.map(|m| world(v, m.0.floor(), m.1.floor())));
             if let Some(p) = p {
                 let side = (screen(v, p).0 >= v.cut as f64) as usize;
-                for (s, c) in hover(&self.exprs, None, side, p.0 as f32, p.1 as f32) {
+                for (s, c) in hover(&self.exprs, self.fix.as_ref(), side, p.0 as f32, p.1 as f32) {
                     out += &div(&s, &format!("#{:06x}", c.swap_bytes() >> 8));
                 }
             }
@@ -467,6 +469,7 @@ impl Page {
         self.exprs = split(s, self.half)?;
         self.ops = ops(&self.exprs);
         self.text = s.into();
+        self.find();
         self.change();
         Ok(())
     }
@@ -527,9 +530,15 @@ impl Page {
         self.change();
     }
 
+    fn find(&mut self) {
+        self.fix = fix(&self.exprs);
+        js::set("x", "hidden", if self.fix.is_some() { "" } else { "1" });
+    }
+
     fn set_half(&mut self, on: bool) {
         self.half = on;
         self.exprs.iter_mut().for_each(|e| e.half = on);
+        self.find();
         js::set("h", "className", if on { "on" } else { "" });
         self.change();
     }
@@ -548,6 +557,11 @@ impl Page {
                 self.worst();
             }
             "h" => self.set_half(!self.half),
+            "x" => {
+                if let Some(f) = self.fix.clone().filter(|_| self.fail.is_none()) {
+                    self.write(&format!("{}; {}", self.typed, f.0));
+                }
+            }
             "s" => {
                 if let Some(v) = &self.shown {
                     let px: Vec<u32> = self.back.iter().map(|c| c.swap_bytes() >> 8).collect();

@@ -33,6 +33,7 @@
     <button id="v">value</button>
     <button id="w">worst</button>
     <button id="h">f16</button>
+    <button id="x" hidden>fix</button>
     <button id="r">reset</button>
     <button id="?">about</button>
   </div>
@@ -68,6 +69,8 @@ the root of a negative number. <b class="purple">Purple</b> stripes are where <c
 </table>
 <p>The two roots are almost equal. The minus cancels the digits they share, and what's left is mostly rounding.
 Written the other way there is no minus, so almost nothing is lost.</p>
+<p>The page knows a few of these. When one helps at the pixel you point at, it shows up in green, and
+<kbd>X</kbd> puts it on the other side of the map.</p>
 <p>It happens in <code>f64</code> too. With <code>x = 1e15</code> the first one gives <code>1.86e-8</code> and the right
 answer is <code>1.58e-8</code>.</p>
 <p>With <code>f16</code> it gets bad much sooner. It keeps about 3 digits and ends at 65504, so
@@ -90,6 +93,7 @@ cosh tanh exp expm1 log ln log1p log2 log10 abs floor ceil round hypot atan2 min
   <tr><td><kbd>V</kbd></td><td>show the value</td></tr>
   <tr><td><kbd>W</kbd></td><td>pin the worst point</td></tr>
   <tr><td><kbd>R</kbd></td><td>reset the view</td></tr>
+  <tr><td><kbd>X</kbd></td><td>compare with the fix</td></tr>
   <tr><td><kbd>H</kbd></td><td>switch to <code>f16</code></td></tr>
   <tr><td><kbd>S</kbd></td><td>save the map as png</td></tr>
   <tr><td><kbd>F</kbd></td><td>fullscreen</td></tr>

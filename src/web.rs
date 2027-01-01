@@ -1,4 +1,5 @@
 mod expr;
+mod fix;
 mod map;
 mod page;
 mod png;
